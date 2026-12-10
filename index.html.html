@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kalkulator U Value Heat Exchanger</title>
+<meta name="claude:search" content="Kalkulator koefisien perpindahan panas menyeluruh (U) untuk heat exchanger counter flow dan parallel flow. Menampilkan laju panas, LMTD, U, efektivitas, NTU, profil temperatur, dan langkah hitung manual.">
+<style>
+:root{--bg:#f5f8fa;--fg:#14232e;--line:#c5d3dc;--box:#fff;--hot:#c2362b;--cold:#1565b0;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#101a22;--fg:#e4edf3;--line:#34495a;--box:#182631;--hot:#ff7a6e;--cold:#62b0ff;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#101a22;--fg:#e4edf3;--line:#34495a;--box:#182631;--hot:#ff7a6e;--cold:#62b0ff;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif}
+main{max-width:720px;margin:auto;padding:16px}
+h1{font-size:1.4rem;margin:0}h2{font-size:1.05rem;margin:24px 0 8px}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+fieldset{border:1px solid var(--line);border-radius:6px;background:var(--box);min-width:0}
+fieldset.h{border-top:4px solid var(--hot)}fieldset.c{border-top:4px solid var(--cold)}
+label{display:block;margin:6px 0}
+input,select{display:block;width:100%;box-sizing:border-box;font:inherit;padding:6px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--fg)}
+table{width:100%;border-collapse:collapse;background:var(--box)}
+td{border:1px solid var(--line);padding:5px 8px}
+#err{color:var(--hot);font-weight:600}
+li{margin-bottom:6px;overflow-wrap:anywhere}
+svg{width:100%;background:var(--box);border:1px solid var(--line)}
+svg text{fill:var(--fg);font-size:12px}
+</style>
+</head>
+<body>
+<main>
+<h1>Kalkulator U Value Heat Exchanger</h1>
+<p>Kelompok: <b id="nama"></b></p>
+<p>Gunakan koma atau titik untuk desimal, tanpa pemisah ribuan (tulis 4180, bukan 4.180).</p>
+<label>Jenis aliran<select id="jenis"><option value="counter">Counter flow (berlawanan arah)</option><option value="parallel">Parallel flow (searah)</option></select></label>
+<div class="g">
+<fieldset class="h"><legend>Fluida panas</legend>
+<label>Massa jenis ρ (kg/m³)<input id="rh" value="983" inputmode="decimal"></label>
+<label>Kalor jenis cp (J/kg·K)<input id="ch" value="4185" inputmode="decimal"></label>
+<label>Debit (L/menit)<input id="vh" value="3" inputmode="decimal"></label>
+<label>Temperatur masuk (°C)<input id="thi" value="60" inputmode="decimal"></label>
+</fieldset>
+<fieldset class="c"><legend>Fluida dingin</legend>
+<label>Massa jenis ρ (kg/m³)<input id="rc" value="997" inputmode="decimal"></label>
+<label>Kalor jenis cp (J/kg·K)<input id="cc" value="4180" inputmode="decimal"></label>
+<label>Debit (L/menit)<input id="vc" value="4" inputmode="decimal"></label>
+<label>Temperatur masuk (°C)<input id="tci" value="27" inputmode="decimal"></label>
+<label>Temperatur keluar (°C)<input id="tco" value="37" inputmode="decimal"></label>
+</fieldset>
+</div>
+<label>Luas kontak efektif A (m²)<input id="a" value="0,25" inputmode="decimal"></label>
+<p id="err" role="alert"></p>
+<div id="out">
+<h2>Hasil</h2><table id="hasil"></table>
+<h2>Profil temperatur sepanjang penukar kalor</h2>
+<svg id="graf" viewBox="0 0 400 220" role="img" aria-label="Profil temperatur"></svg>
+<h2>Langkah hitung manual</h2><ol id="langkah"></ol>
+</div>
+<p>Asumsi: kondisi tunak, tidak ada panas yang hilang ke lingkungan, sifat fluida konstan, tanpa perubahan fase.</p>
+</main>
+<script>
+// Ganti dengan nama anggota kelompok
+const NAMA = "Gita, [Anggota 2], [Anggota 3]";
+const $ = id => document.getElementById(id);
+$("nama").textContent = NAMA;
+const f = (x, d = 2) => x.toLocaleString("id-ID", {maximumFractionDigits: d, useGrouping: false});
+const ids = ["rh","ch","vh","thi","rc","cc","vc","tci","tco","a"];
+
+function hitung() {
+  const v = {};
+  let salah = "";
+  for (const id of ids) {
+    const s = $(id).value.trim().replace(",", ".");
+    v[id] = s === "" ? NaN : Number(s);
+    if (!Number.isFinite(v[id])) salah = "Isi semua input dengan angka yang valid.";
+  }
+  const {rh,ch,vh,thi,rc,cc,vc,tci,tco,a} = v;
+  const counter = $("jenis").value === "counter";
+  if (!salah && [rh,ch,vh,rc,cc,vc,a].some(x => x <= 0)) salah = "Massa jenis, kalor jenis, debit, dan luas harus lebih dari 0.";
+  if (!salah && tco <= tci) salah = "Temperatur keluar fluida dingin harus lebih tinggi daripada temperatur masuknya.";
+  if (!salah && thi <= tci) salah = "Temperatur masuk fluida panas harus lebih tinggi daripada fluida dingin.";
+  let mh, mc, Ch, Cc, Q, tho, d1, d2;
+  if (!salah) {
+    mh = rh * vh / 60000; mc = rc * vc / 60000;
+    Ch = mh * ch; Cc = mc * cc;
+    Q = Cc * (tco - tci);
+    tho = thi - Q / Ch;
+    d1 = counter ? thi - tco : thi - tci;
+    d2 = counter ? tho - tci : tho - tco;
+    if (d1 <= 0 || d2 <= 0) salah = "Kondisi tidak mungkin secara termodinamika: beda temperatur di ujung penukar kalor ≤ 0 (Th,out hitung = " + f(tho) + " °C). Periksa temperatur, debit, atau jenis aliran.";
+  }
+  $("err").textContent = salah;
+  $("out").hidden = !!salah;
+  if (salah) return;
+
+  const sama = Math.abs(d1 - d2) < 1e-9;
+  const lmtd = sama ? d1 : (d1 - d2) / Math.log(d1 / d2);
+  const U = Q / (a * lmtd);
+  const Cmin = Math.min(Ch, Cc), Cr = Cmin / Math.max(Ch, Cc);
+  const eps = Q / (Cmin * (thi - tci));
+  const NTU = U * a / Cmin;
+  let epsNTU;
+  if (!counter) epsNTU = (1 - Math.exp(-NTU * (1 + Cr))) / (1 + Cr);
+  else if (Math.abs(1 - Cr) < 1e-9) epsNTU = NTU / (1 + NTU);
+  else { const e = Math.exp(-NTU * (1 - Cr)); epsNTU = (1 - e) / (1 - Cr * e); }
+
+  const baris = [
+    ["Laju perpindahan panas Q", f(Q) + " W"],
+    ["ΔT LMTD", f(lmtd, 3) + " °C"],
+    ["U value", f(U) + " W/m²·K"],
+    ["Temperatur keluar fluida panas", f(tho) + " °C"],
+    ["Laju massa panas / dingin", f(mh, 5) + " / " + f(mc, 5) + " kg/s"],
+    ["UA", f(U * a) + " W/K"],
+    ["Efektivitas ε", f(eps * 100) + " %"],
+    ["NTU", f(NTU, 3)],
+    ["Cek silang ε dari metode NTU", f(epsNTU * 100) + " %"]
+  ];
+  $("hasil").innerHTML = baris.map(r => `<tr><td>${r[0]}</td><td><b>${r[1]}</b></td></tr>`).join("");
+
+  $("langkah").innerHTML = [
+    `Laju massa: ṁ = ρ × V̇ / 60000<br>ṁc = ${f(rc)} × ${f(vc)} / 60000 = ${f(mc,5)} kg/s<br>ṁh = ${f(rh)} × ${f(vh)} / 60000 = ${f(mh,5)} kg/s`,
+    `Q = ṁc × cpc × (Tc,out − Tc,in) = ${f(mc,5)} × ${f(cc)} × (${f(tco)} − ${f(tci)}) = ${f(Q)} W`,
+    `Th,out = Th,in − Q / (ṁh × cph) = ${f(thi)} − ${f(Q)} / (${f(mh,5)} × ${f(ch)}) = ${f(tho,3)} °C`,
+    counter ? `ΔT1 = Th,in − Tc,out = ${f(d1,3)} °C<br>ΔT2 = Th,out − Tc,in = ${f(d2,3)} °C`
+            : `ΔT1 = Th,in − Tc,in = ${f(d1,3)} °C<br>ΔT2 = Th,out − Tc,out = ${f(d2,3)} °C`,
+    sama ? `ΔT1 = ΔT2, maka LMTD = ΔT1 = ${f(lmtd,3)} °C`
+         : `LMTD = (ΔT1 − ΔT2) / ln(ΔT1/ΔT2) = (${f(d1,3)} − ${f(d2,3)}) / ln(${f(d1,3)}/${f(d2,3)}) = ${f(lmtd,3)} °C`,
+    `U = Q / (A × LMTD) = ${f(Q)} / (${f(a,4)} × ${f(lmtd,3)}) = ${f(U)} W/m²·K`
+  ].map(s => `<li>${s}</li>`).join("");
+
+  // Profil: ΔT(x) = ΔT1 × (ΔT2/ΔT1)^x
+  const min = tci, max = thi;
+  const X = x => 40 + 320 * x, Y = t => 185 - 160 * (t - min) / (max - min);
+  let ph = "", pc = "";
+  for (let i = 0; i <= 40; i++) {
+    const x = i / 40;
+    const s = sama ? x : (d1 * Math.pow(d2 / d1, x) - d1) / (d2 - d1);
+    ph += `${X(x)},${Y(thi - s * (thi - tho))} `;
+    pc += `${X(x)},${Y(counter ? tco - s * (tco - tci) : tci + s * (tco - tci))} `;
+  }
+  const t = (x, y, s) => `<text x="${x}" y="${y}" text-anchor="middle">${s}°</text>`;
+  $("graf").innerHTML =
+    `<polyline points="${ph}" fill="none" stroke="var(--hot)" stroke-width="3"/>` +
+    `<polyline points="${pc}" fill="none" stroke="var(--cold)" stroke-width="3"/>` +
+    t(22, Y(thi) + 4, f(thi,1)) + t(380, Y(tho) + 4, f(tho,1)) +
+    t(22, Y(counter ? tco : tci) + 4, f(counter ? tco : tci, 1)) +
+    t(380, Y(counter ? tci : tco) + 4, f(counter ? tci : tco, 1)) +
+    `<text x="200" y="210" text-anchor="middle">Panjang penukar kalor (merah: panas, biru: dingin)</text>`;
+}
+document.addEventListener("input", hitung);
+hitung();
+</script>
+</body>
+</html>
